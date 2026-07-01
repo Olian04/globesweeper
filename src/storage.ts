@@ -1,9 +1,12 @@
+import type { SavedGame } from './game/board';
 import { DEFAULT_CONFIG, type GameConfig } from './game/config';
 
-// Simple localStorage persistence for settings and statistics. All access is
-// guarded so the game still runs where storage is unavailable (private mode).
+// Simple localStorage persistence for settings, statistics, and the in-progress
+// game. All access is guarded so the game still runs where storage is
+// unavailable (private mode).
 const CONFIG_KEY = 'globesweeper.config';
 const STATS_KEY = 'globesweeper.stats';
+const GAME_KEY = 'globesweeper.game';
 
 export interface Stats {
   games: number;
@@ -53,6 +56,27 @@ export function loadStats(): Stats {
 
 export function saveStats(stats: Stats): void {
   write(STATS_KEY, stats);
+}
+
+export function loadGame(): SavedGame | null {
+  try {
+    const raw = localStorage.getItem(GAME_KEY);
+    return raw ? (JSON.parse(raw) as SavedGame) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveGame(game: SavedGame): void {
+  write(GAME_KEY, game);
+}
+
+export function clearGame(): void {
+  try {
+    localStorage.removeItem(GAME_KEY);
+  } catch {
+    /* ignore */
+  }
 }
 
 /** Records a finished game and returns the updated stats. */

@@ -1,4 +1,5 @@
-import type { BoardGeometry, Shape } from '../geometry/polyhedron';
+import { buildBoard, type BoardGeometry, type Shape } from '../geometry/polyhedron';
+import type { GameConfig } from './config';
 
 export type TileState = 'hidden' | 'revealed' | 'flag' | 'question';
 export type GameStatus = 'playing' | 'won' | 'lost';
@@ -71,4 +72,69 @@ export function floodReveal(
 export function remainingMines(model: BoardModel): number {
   const flags = model.state.reduce((c, s) => c + (s === 'flag' ? 1 : 0), 0);
   return model.mineCount - flags;
+}
+
+// ---- Persistence ----------------------------------------------------------
+// The full geometry (tile corners, adjacency) is derived from shape + frequency,
+// so we only serialize what can't be recomputed: the config, mine positions, and
+// per-tile UI state. Adjacency counts are recomputed from the mine layout on load.
+
+const STATE_CODE: Record<TileState, number> = { hidden: 0, revealed: 1, flag: 2, question: 3 };
+const STATE_NAME: TileState[] = ['hidden', 'revealed', 'flag', 'question'];
+
+export interface SavedGame {
+  v: number;
+  config: GameConfig;
+  freq: number;
+  mineCount: number;
+  minesPlaced: boolean;
+  mines: number[];
+  state: number[];
+  status: GameStatus;
+  detonated: number | null;
+  elapsedMs: number;
+}
+
+const SAVE_VERSION = 1;
+
+export function serializeBoard(
+  model: BoardModel,
+  config: GameConfig,
+  elapsedMs: number,
+): SavedGame {
+  const mines: number[] = [];
+  for (let i = 0; i < model.mine.length; i++) if (model.mine[i]) mines.push(i);
+  return {
+    v: SAVE_VERSION,
+    config,
+    freq: model.geometry.freq,
+    mineCount: model.mineCount,
+    minesPlaced: model.minesPlaced,
+    mines,
+    state: model.state.map((s) => STATE_CODE[s]),
+    status: model.status,
+    detonated: model.detonated,
+    elapsedMs,
+  };
+}
+
+/** Rebuilds a board from a saved game, or returns null if it can't be restored. */
+export function deserializeBoard(saved: SavedGame): BoardModel | null {
+  try {
+    if (saved.v !== SAVE_VERSION) return null;
+    const geometry = buildBoard(saved.config.shape, saved.freq);
+    if (geometry.tiles.length !== saved.state.length) return null; // shape/size changed
+    const model = createBoard(geometry, saved.mineCount);
+    if (saved.minesPlaced) {
+      for (const i of saved.mines) model.mine[i] = true;
+      model.adjacent = computeAdjacent(model.neighbors, model.mine);
+      model.minesPlaced = true;
+    }
+    model.state = saved.state.map((c) => STATE_NAME[c] ?? 'hidden');
+    model.status = saved.status;
+    model.detonated = saved.detonated;
+    return model;
+  } catch {
+    return null;
+  }
 }
