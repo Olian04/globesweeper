@@ -45,9 +45,7 @@ class App {
     this.controls = new Controls(this.scene.camera, canvas);
 
     this.hud = new Hud(root, {
-      onOpenSettings: () => this.modal.open('settings'),
-      onOpenThemes: () => this.modal.open('themes'),
-      onOpenStats: () => this.modal.open('stats'),
+      onOpenMenu: () => this.modal.open('settings'),
     });
 
     this.modal = new Modal(root, {

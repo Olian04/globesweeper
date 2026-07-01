@@ -1,25 +1,28 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { TrackballControls } from 'three/examples/jsm/controls/TrackballControls.js';
 import type { SphereMesh } from './sphereMesh';
 
-// Orbit-only camera control (no panning) with damping and pinch/scroll zoom
-// within a comfortable range, plus a raycaster that maps screen points to tiles.
+// Trackball-style camera control: unlike OrbitControls it keeps no fixed "up"
+// vector, so the view can tumble freely over the poles without locking. Handles
+// one-finger rotate and two-finger pinch-zoom; panning is disabled.
 export class Controls {
-  readonly orbit: OrbitControls;
+  readonly orbit: TrackballControls;
   private raycaster = new THREE.Raycaster();
 
   constructor(
     private camera: THREE.PerspectiveCamera,
     private canvas: HTMLElement,
   ) {
-    this.orbit = new OrbitControls(camera, canvas as HTMLElement);
-    this.orbit.enablePan = false;
-    this.orbit.enableDamping = true;
-    this.orbit.dampingFactor = 0.08;
-    this.orbit.rotateSpeed = 0.5;
+    this.orbit = new TrackballControls(camera, canvas as HTMLElement);
+    this.orbit.noPan = true;
+    this.orbit.rotateSpeed = 2.6;
+    this.orbit.zoomSpeed = 1.1;
     this.orbit.minDistance = 1.6;
     this.orbit.maxDistance = 5;
-    this.orbit.zoomSpeed = 0.8;
+    this.orbit.staticMoving = false;
+    this.orbit.dynamicDampingFactor = 0.12;
+
+    window.addEventListener('resize', () => this.orbit.handleResize());
   }
 
   update(): void {

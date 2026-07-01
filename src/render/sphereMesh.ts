@@ -7,6 +7,7 @@ import type { Palette } from '../theme/palette';
 
 const RADIUS = 1;
 const INSET = 0.09; // fraction each corner is pulled toward the tile center
+const BASE_RADIUS = 0.985; // grout base layer sits just beneath the tile shell
 
 // Stable per-tile shade jitter so tiles alternate light/dark like the original.
 function altOf(id: number): boolean {
@@ -46,48 +47,71 @@ export class SphereMesh {
   ) {
     this.glyphs = new GlyphTextures(palette);
 
+    // Top layer: inset tiles at RADIUS, per-tile vertex colors (the playable
+    // surface, also the raycast target).
     const positions: number[] = [];
     const normals: number[] = [];
     const colors: number[] = [];
+    // Base layer: full-size tiles just beneath the top, in the grout color.
+    // Because it is the full tiling with no gaps it is watertight, so its
+    // silhouette matches the tile shell exactly and the background can never
+    // show through the gaps — even at the rim. The gaps in the top layer reveal
+    // this dark base, which reads as the grout lines between tiles.
+    const basePositions: number[] = [];
+    const baseNormals: number[] = [];
     let triIndex = 0;
-
     const faceToTile: number[] = [];
+
+    const fan = (
+      centerR: number,
+      corners: THREE.Vector3[],
+      normal: THREE.Vector3,
+      posOut: number[],
+      normOut: number[],
+      onTri?: () => void,
+    ): void => {
+      const centerPt = normal.clone().multiplyScalar(centerR);
+      const k = corners.length;
+      for (let i = 0; i < k; i++) {
+        const b = corners[i];
+        const cc = corners[(i + 1) % k];
+        const ab = b.clone().sub(centerPt);
+        const ac = cc.clone().sub(centerPt);
+        const ordered =
+          ab.cross(ac).dot(normal) >= 0 ? [centerPt, b, cc] : [centerPt, cc, b];
+        for (const p of ordered) {
+          posOut.push(p.x, p.y, p.z);
+          normOut.push(normal.x, normal.y, normal.z);
+        }
+        onTri?.();
+      }
+    };
 
     for (const tile of geometry.tiles) {
       const center = toVec(tile.center);
       const normal = center.clone().normalize();
-      const insetCorners = tile.corners.map((c) => {
-        const cv = toVec(c);
-        return cv.lerp(center, INSET).normalize().multiplyScalar(RADIUS);
-      });
+      const fullCorners = tile.corners.map((c) => toVec(c));
+      const insetCorners = fullCorners.map((cv) =>
+        cv.clone().lerp(center, INSET).normalize().multiplyScalar(RADIUS),
+      );
 
       const vertStart = positions.length / 3;
       const triStart = triIndex;
 
-      // Fan triangles from the tile center.
-      const k = insetCorners.length;
       let sizeAccum = 0;
-      for (let i = 0; i < k; i++) {
-        const a = center;
-        const b = insetCorners[i];
-        const cc = insetCorners[(i + 1) % k];
-        sizeAccum += b.distanceTo(center);
+      for (const c of insetCorners) sizeAccum += c.distanceTo(center);
+      this.tileSize[tile.id] = sizeAccum / insetCorners.length;
 
-        // Ensure outward winding.
-        const ab = b.clone().sub(a);
-        const ac = cc.clone().sub(a);
-        const cross = ab.clone().cross(ac);
-        const ordered = cross.dot(normal) >= 0 ? [a, b, cc] : [a, cc, b];
-        for (const p of ordered) {
-          positions.push(p.x, p.y, p.z);
-          normals.push(normal.x, normal.y, normal.z);
-          colors.push(0, 0, 0);
-        }
+      // Top (inset, colored) — also fills faceToTile and color placeholders.
+      fan(RADIUS, insetCorners, normal, positions, normals, () => {
+        colors.push(0, 0, 0, 0, 0, 0, 0, 0, 0);
         faceToTile.push(tile.id);
         triIndex++;
-      }
+      });
+      // Base (full-size, grout) — slightly recessed so the top wins where they overlap.
+      const baseCorners = fullCorners.map((c) => c.clone().multiplyScalar(BASE_RADIUS));
+      fan(RADIUS * BASE_RADIUS, baseCorners, normal, basePositions, baseNormals);
 
-      this.tileSize[tile.id] = sizeAccum / k;
       this.ranges[tile.id] = {
         triStart,
         triCount: triIndex - triStart,
@@ -111,13 +135,19 @@ export class SphereMesh {
     this.mesh = new THREE.Mesh(geo, material);
     this.faceToTile = Int32Array.from(faceToTile);
 
-    // Grout sphere fills the gaps between inset tiles with a dark color.
-    const grout = new THREE.Mesh(
-      new THREE.SphereGeometry(RADIUS * 0.965, 48, 32),
-      new THREE.MeshStandardMaterial({ color: palette.grout, roughness: 0.9 }),
+    const baseGeo = new THREE.BufferGeometry();
+    baseGeo.setAttribute('position', new THREE.Float32BufferAttribute(basePositions, 3));
+    baseGeo.setAttribute('normal', new THREE.Float32BufferAttribute(baseNormals, 3));
+    const baseMesh = new THREE.Mesh(
+      baseGeo,
+      new THREE.MeshStandardMaterial({
+        color: palette.grout,
+        roughness: 0.9,
+        flatShading: true,
+      }),
     );
 
-    this.group.add(grout, this.mesh, this.labelGroup);
+    this.group.add(baseMesh, this.mesh, this.labelGroup);
   }
 
   faceTile(faceIndex: number): number | null {

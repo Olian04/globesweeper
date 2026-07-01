@@ -74,33 +74,19 @@ body {
   font-size: 18px;
 }
 
-/* ---- Bottom bar ---- */
-.toolbar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  justify-content: space-around;
-  align-items: center;
-  padding: 10px 20px max(10px, env(safe-area-inset-bottom));
-  pointer-events: none;
-}
-
-.toolbar button {
+.hud .menu-btn {
   pointer-events: auto;
-  width: 58px;
-  height: 52px;
-  border-radius: 12px;
-  border: 1px solid #b98a4a;
-  background: linear-gradient(180deg, #f6c07a, #e0912f);
-  color: #4a2c0a;
-  font-size: 24px;
-  box-shadow: 0 2px 5px var(--shadow);
   cursor: pointer;
+  min-width: 0;
+  width: 52px;
+  padding: 6px 0;
+  font-size: 22px;
+  color: #4a2c0a;
+  background: linear-gradient(180deg, #f6c07a, #e0912f);
+  border-color: #b98a4a;
 }
 
-.toolbar button:active {
+.hud .menu-btn:active {
   transform: translateY(1px);
   filter: brightness(0.95);
 }

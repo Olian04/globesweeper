@@ -1,8 +1,7 @@
-// Top HUD (mine counter + timer) and bottom toolbar, plus the win/lose banner.
+// Top HUD: mine counter, timer, and a single menu button that opens the
+// settings/themes/stats modal. Plus the win/lose banner.
 export interface HudCallbacks {
-  onOpenSettings: () => void;
-  onOpenThemes: () => void;
-  onOpenStats: () => void;
+  onOpenMenu: () => void;
 }
 
 export class Hud {
@@ -16,6 +15,7 @@ export class Hud {
     hud.innerHTML = `
       <div class="chip"><span class="icon">💣</span><span id="mine-count">0</span></div>
       <div class="chip"><span class="icon">⏱️</span><span id="timer">0:00</span></div>
+      <button class="chip menu-btn" id="menu-btn" title="Menu" aria-label="Menu">☰</button>
     `;
     root.appendChild(hud);
 
@@ -23,23 +23,7 @@ export class Hud {
     this.banner.className = 'banner';
     root.appendChild(this.banner);
 
-    const toolbar = document.createElement('div');
-    toolbar.className = 'toolbar';
-    const stats = document.createElement('button');
-    stats.textContent = '📊';
-    stats.title = 'Statistics';
-    stats.addEventListener('click', cb.onOpenStats);
-    const themes = document.createElement('button');
-    themes.textContent = '🎨';
-    themes.title = 'Themes';
-    themes.addEventListener('click', cb.onOpenThemes);
-    const settings = document.createElement('button');
-    settings.textContent = '⚙️';
-    settings.title = 'Settings';
-    settings.addEventListener('click', cb.onOpenSettings);
-    toolbar.append(stats, themes, settings);
-    root.appendChild(toolbar);
-
+    hud.querySelector('#menu-btn')!.addEventListener('click', cb.onOpenMenu);
     this.mineEl = hud.querySelector('#mine-count')!;
     this.timeEl = hud.querySelector('#timer')!;
   }
