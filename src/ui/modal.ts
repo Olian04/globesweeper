@@ -183,7 +183,11 @@ export class Modal {
         <div>Current streak</div><div class="val">${s.currentStreak}</div>
         <div>Best streak</div><div class="val">${s.bestStreak}</div>
       </div>
-      <button class="stats-reset">RESET STATISTICS</button>`;
+      <button class="stats-reset">RESET STATISTICS</button>
+      <div class="build-info">
+        <div>cache <span class="val">${__BUILD_VERSION__}</span></div>
+        <div>built <span class="val">${__BUILD_TIME__}</span></div>
+      </div>`;
     this.body.querySelector('.stats-reset')!.addEventListener('click', () => {
       this.cb.onResetStats();
       this.renderStats();

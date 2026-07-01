@@ -303,3 +303,17 @@ body {
   letter-spacing: 1px;
   cursor: pointer;
 }
+
+.build-info {
+  margin-top: 18px;
+  text-align: center;
+  font-size: 12px;
+  color: #9a9a9a;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+
+.build-info .val {
+  color: #6a6a6a;
+  font-weight: bold;
+}
