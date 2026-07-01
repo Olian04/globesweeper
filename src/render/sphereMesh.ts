@@ -221,7 +221,17 @@ export class SphereMesh {
       }),
     );
     plane.position.copy(normal.clone().multiplyScalar(RADIUS * 1.002));
-    plane.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+    // Lie flat on the tile (plane normal = tile normal) but keep the glyph's
+    // "up" aligned to the world up axis so every number reads upright, like the
+    // original. Near the poles world-up is parallel to the normal, so fall back
+    // to another reference axis.
+    const up =
+      Math.abs(normal.y) > 0.99 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+    const right = new THREE.Vector3().crossVectors(up, normal).normalize();
+    const glyphUp = new THREE.Vector3().crossVectors(normal, right).normalize();
+    plane.quaternion.setFromRotationMatrix(
+      new THREE.Matrix4().makeBasis(right, glyphUp, normal),
+    );
     this.labelGroup.add(plane);
     this.labels.set(id, plane);
   }
