@@ -34,7 +34,7 @@ export default defineConfig({
         theme_color: '#2b2b30',
         background_color: '#d8b48a',
         display: 'standalone',
-        orientation: 'any',
+        orientation: 'portrait',
         start_url: '/globesweeper/',
         scope: '/globesweeper/',
         icons: [
