@@ -7,7 +7,11 @@ import type { Palette } from '../theme/palette';
 
 const RADIUS = 1;
 const INSET = 0.09; // fraction each corner is pulled toward the tile center
-const BASE_RADIUS = 0.985; // grout base layer sits just beneath the tile shell
+// The grout base is a full-size (gap-free) tiling at the SAME radius as the tile
+// shell, so its silhouette matches exactly and the background can never leak
+// through the gaps at the rim. It's pushed behind the colored tiles with
+// polygonOffset so those still win wherever the two layers overlap.
+const BASE_RADIUS = 1;
 
 // Stable per-tile shade jitter so tiles alternate light/dark like the original.
 function altOf(id: number): boolean {
@@ -40,6 +44,8 @@ export class SphereMesh {
   private labels = new Map<number, THREE.Mesh>();
   private glyphs: GlyphTextures;
   private tileSize: number[] = [];
+  private camUp = new THREE.Vector3(0, 1, 0);
+  private camRight = new THREE.Vector3(1, 0, 0);
 
   constructor(
     private geometry: BoardGeometry,
@@ -144,6 +150,9 @@ export class SphereMesh {
         color: palette.grout,
         roughness: 0.9,
         flatShading: true,
+        polygonOffset: true,
+        polygonOffsetFactor: 2,
+        polygonOffsetUnits: 2,
       }),
     );
 
@@ -221,19 +230,32 @@ export class SphereMesh {
       }),
     );
     plane.position.copy(normal.clone().multiplyScalar(RADIUS * 1.002));
-    // Lie flat on the tile (plane normal = tile normal) but keep the glyph's
-    // "up" aligned to the world up axis so every number reads upright, like the
-    // original. Near the poles world-up is parallel to the normal, so fall back
-    // to another reference axis.
-    const up =
-      Math.abs(normal.y) > 0.99 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
-    const right = new THREE.Vector3().crossVectors(up, normal).normalize();
-    const glyphUp = new THREE.Vector3().crossVectors(normal, right).normalize();
-    plane.quaternion.setFromRotationMatrix(
-      new THREE.Matrix4().makeBasis(right, glyphUp, normal),
-    );
+    this.orientLabel(plane, normal);
     this.labelGroup.add(plane);
     this.labels.set(id, plane);
+  }
+
+  // Lies the glyph flat on its tile (plane normal = tile normal) but rolls it so
+  // its "up" points toward the top of the screen: we project the camera's up
+  // vector onto the tile's tangent plane. This is screen-space upright, not
+  // world-space — numbers stay readable as the sphere is orbited. If the tile
+  // faces almost straight up/down (its normal ~parallel to the camera up), the
+  // projection degenerates, so we fall back to the camera's right vector.
+  private orientLabel(plane: THREE.Mesh, normal: THREE.Vector3): void {
+    const up = this.camUp.clone().addScaledVector(normal, -this.camUp.dot(normal));
+    if (up.lengthSq() < 1e-4) up.copy(this.camRight);
+    up.normalize();
+    const right = new THREE.Vector3().crossVectors(up, normal).normalize();
+    plane.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, normal));
+  }
+
+  /** Re-rolls every label so numbers stay upright on screen as the camera moves. */
+  orientLabels(camera: THREE.Camera): void {
+    this.camUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+    this.camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+    for (const [id, plane] of this.labels) {
+      this.orientLabel(plane, toVec(this.geometry.tiles[id].center).normalize());
+    }
   }
 
   /** Repaints a single tile (color + label) from the model. */

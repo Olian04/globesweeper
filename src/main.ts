@@ -66,6 +66,7 @@ class App {
 
     this.scene.addFrameCallback(() => {
       this.controls.update();
+      if (this.sphere) this.sphere.orientLabels(this.scene.camera);
       if (this.timerRunning) this.hud.setTime(performance.now() - this.startTime);
     });
 
