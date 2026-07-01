@@ -1,0 +1,222 @@
+import * as THREE from 'three';
+import type { BoardModel, TileState } from '../game/board';
+import type { BoardGeometry } from '../geometry/polyhedron';
+import type { V3 } from '../geometry/vec';
+import { GlyphTextures, type Glyph } from './labels';
+import type { Palette } from '../theme/palette';
+
+const RADIUS = 1;
+const INSET = 0.09; // fraction each corner is pulled toward the tile center
+
+// Stable per-tile shade jitter so tiles alternate light/dark like the original.
+function altOf(id: number): boolean {
+  return (Math.imul(id + 1, 2654435761) >>> 24) % 2 === 0;
+}
+
+function toVec(v: V3, r = RADIUS): THREE.Vector3 {
+  return new THREE.Vector3(v[0] * r, v[1] * r, v[2] * r);
+}
+
+interface TileRange {
+  triStart: number;
+  triCount: number;
+  vertStart: number;
+  vertCount: number;
+}
+
+/**
+ * Renders the board as a single flat-shaded mesh plus a grout sphere behind the
+ * inset tile gaps. Owns per-tile color updates and the glyph labels, and maps
+ * raycast face indices back to tile ids.
+ */
+export class SphereMesh {
+  readonly group = new THREE.Group();
+  readonly mesh: THREE.Mesh;
+  private colorAttr: THREE.BufferAttribute;
+  private ranges: TileRange[] = [];
+  private faceToTile: Int32Array;
+  private labelGroup = new THREE.Group();
+  private labels = new Map<number, THREE.Mesh>();
+  private glyphs: GlyphTextures;
+  private tileSize: number[] = [];
+
+  constructor(
+    private geometry: BoardGeometry,
+    private palette: Palette,
+  ) {
+    this.glyphs = new GlyphTextures(palette);
+
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const colors: number[] = [];
+    let triIndex = 0;
+
+    const faceToTile: number[] = [];
+
+    for (const tile of geometry.tiles) {
+      const center = toVec(tile.center);
+      const normal = center.clone().normalize();
+      const insetCorners = tile.corners.map((c) => {
+        const cv = toVec(c);
+        return cv.lerp(center, INSET).normalize().multiplyScalar(RADIUS);
+      });
+
+      const vertStart = positions.length / 3;
+      const triStart = triIndex;
+
+      // Fan triangles from the tile center.
+      const k = insetCorners.length;
+      let sizeAccum = 0;
+      for (let i = 0; i < k; i++) {
+        const a = center;
+        const b = insetCorners[i];
+        const cc = insetCorners[(i + 1) % k];
+        sizeAccum += b.distanceTo(center);
+
+        // Ensure outward winding.
+        const ab = b.clone().sub(a);
+        const ac = cc.clone().sub(a);
+        const cross = ab.clone().cross(ac);
+        const ordered = cross.dot(normal) >= 0 ? [a, b, cc] : [a, cc, b];
+        for (const p of ordered) {
+          positions.push(p.x, p.y, p.z);
+          normals.push(normal.x, normal.y, normal.z);
+          colors.push(0, 0, 0);
+        }
+        faceToTile.push(tile.id);
+        triIndex++;
+      }
+
+      this.tileSize[tile.id] = sizeAccum / k;
+      this.ranges[tile.id] = {
+        triStart,
+        triCount: triIndex - triStart,
+        vertStart,
+        vertCount: positions.length / 3 - vertStart,
+      };
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    this.colorAttr = new THREE.Float32BufferAttribute(colors, 3);
+    geo.setAttribute('color', this.colorAttr);
+
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.72,
+      metalness: 0.05,
+      flatShading: true,
+    });
+    this.mesh = new THREE.Mesh(geo, material);
+    this.faceToTile = Int32Array.from(faceToTile);
+
+    // Grout sphere fills the gaps between inset tiles with a dark color.
+    const grout = new THREE.Mesh(
+      new THREE.SphereGeometry(RADIUS * 0.965, 48, 32),
+      new THREE.MeshStandardMaterial({ color: palette.grout, roughness: 0.9 }),
+    );
+
+    this.group.add(grout, this.mesh, this.labelGroup);
+  }
+
+  faceTile(faceIndex: number): number | null {
+    if (faceIndex < 0 || faceIndex >= this.faceToTile.length) return null;
+    return this.faceToTile[faceIndex];
+  }
+
+  private colorFor(id: number, state: TileState, model: BoardModel): THREE.Color {
+    const p = this.palette;
+    const alt = altOf(id);
+    if (state === 'revealed') {
+      if (model.mine[id]) {
+        return new THREE.Color(model.detonated === id ? p.detonated : p.mine);
+      }
+      return new THREE.Color(alt ? p.revealedAlt : p.revealed);
+    }
+    if (state === 'flag') return new THREE.Color(p.flag);
+    if (state === 'question') return new THREE.Color(p.question);
+    return new THREE.Color(alt ? p.hiddenAlt : p.hidden);
+  }
+
+  private setTileColor(id: number, color: THREE.Color): void {
+    const r = this.ranges[id];
+    const arr = this.colorAttr.array as Float32Array;
+    for (let v = 0; v < r.vertCount; v++) {
+      const idx = (r.vertStart + v) * 3;
+      arr[idx] = color.r;
+      arr[idx + 1] = color.g;
+      arr[idx + 2] = color.b;
+    }
+  }
+
+  private glyphFor(id: number, state: TileState, model: BoardModel): Glyph | null {
+    if (state === 'revealed') {
+      if (model.mine[id]) return 'mine';
+      const n = model.adjacent[id];
+      return n > 0 ? (String(n) as Glyph) : null;
+    }
+    if (state === 'flag') return 'flag';
+    if (state === 'question') return 'question';
+    return null;
+  }
+
+  private setLabel(id: number, glyph: Glyph | null): void {
+    const existing = this.labels.get(id);
+    if (glyph === null) {
+      if (existing) {
+        this.labelGroup.remove(existing);
+        (existing.material as THREE.Material).dispose();
+        this.labels.delete(id);
+      }
+      return;
+    }
+
+    const tex = this.glyphs.get(glyph);
+    if (existing) {
+      (existing.material as THREE.MeshBasicMaterial).map = tex;
+      (existing.material as THREE.MeshBasicMaterial).needsUpdate = true;
+      return;
+    }
+
+    const tile = this.geometry.tiles[id];
+    const normal = toVec(tile.center).normalize();
+    const size = this.tileSize[id] * 1.15;
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(size, size),
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
+    plane.position.copy(normal.clone().multiplyScalar(RADIUS * 1.002));
+    plane.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+    this.labelGroup.add(plane);
+    this.labels.set(id, plane);
+  }
+
+  /** Repaints a single tile (color + label) from the model. */
+  updateTile(id: number, model: BoardModel): void {
+    const state = model.state[id];
+    this.setTileColor(id, this.colorFor(id, state, model));
+    this.setLabel(id, this.glyphFor(id, state, model));
+    this.colorAttr.needsUpdate = true;
+  }
+
+  /** Repaints the whole board (initial draw, theme change, new game). */
+  updateAll(model: BoardModel): void {
+    for (let id = 0; id < model.state.length; id++) {
+      this.setTileColor(id, this.colorFor(id, model.state[id], model));
+      this.setLabel(id, this.glyphFor(id, model.state[id], model));
+    }
+    this.colorAttr.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+    this.glyphs.dispose();
+    for (const m of this.labels.values()) (m.material as THREE.Material).dispose();
+  }
+}
