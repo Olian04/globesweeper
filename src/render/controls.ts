@@ -15,7 +15,7 @@ export class Controls {
   ) {
     this.orbit = new TrackballControls(camera, canvas as HTMLElement);
     this.orbit.noPan = true;
-    this.orbit.rotateSpeed = 2.6;
+    this.orbit.rotateSpeed = 1.3;
     this.orbit.zoomSpeed = 1.1;
     this.orbit.minDistance = 1.6;
     this.orbit.maxDistance = 5;
